@@ -1,0 +1,696 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>建築ボリュームスタディ</title>
+<style>
+  :root {
+    --bg: #1a1d23;
+    --panel: #232730;
+    --panel-2: #2c313c;
+    --line: #3a4050;
+    --text: #e6e9ef;
+    --muted: #8a93a6;
+    --accent: #4f9cf9;
+    --accent-2: #ffb454;
+    --warn: #ff6b6b;
+    --ok: #51cf66;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0; height: 100%; overflow: hidden;
+    font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Yu Gothic UI", "Segoe UI", Roboto, sans-serif;
+    background: var(--bg); color: var(--text);
+  }
+  #app {
+    display: grid;
+    grid-template-columns: 320px 1fr 280px;
+    height: 100vh;
+  }
+  #controls, #metrics {
+    background: var(--panel);
+    overflow-y: auto;
+    padding: 16px;
+    border-right: 1px solid var(--line);
+  }
+  #metrics { border-right: none; border-left: 1px solid var(--line); }
+  #viewport { position: relative; }
+  #viewport canvas { display: block; }
+  h1 {
+    font-size: 14px;
+    margin: 0 0 12px 0;
+    letter-spacing: 0.05em;
+    color: var(--accent);
+    text-transform: uppercase;
+  }
+  h2 {
+    font-size: 11px;
+    margin: 16px 0 8px 0;
+    letter-spacing: 0.08em;
+    color: var(--muted);
+    text-transform: uppercase;
+    border-bottom: 1px solid var(--line);
+    padding-bottom: 4px;
+  }
+  .row {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 8px;
+    font-size: 12px;
+  }
+  .row label { color: var(--text); }
+  .row .val {
+    font-variant-numeric: tabular-nums;
+    color: var(--accent-2);
+    font-size: 11px;
+    min-width: 56px;
+    text-align: right;
+  }
+  input[type="range"] {
+    grid-column: 1 / -1;
+    width: 100%;
+    accent-color: var(--accent);
+    margin: 0;
+  }
+  input[type="number"], select {
+    background: var(--panel-2);
+    border: 1px solid var(--line);
+    color: var(--text);
+    padding: 4px 6px;
+    border-radius: 4px;
+    font-size: 12px;
+    width: 100%;
+  }
+  .toggles {
+    display: flex; gap: 6px; flex-wrap: wrap;
+    margin-bottom: 8px;
+  }
+  .chip {
+    background: var(--panel-2);
+    border: 1px solid var(--line);
+    color: var(--muted);
+    padding: 4px 8px;
+    border-radius: 999px;
+    font-size: 11px;
+    cursor: pointer;
+    user-select: none;
+  }
+  .chip.on {
+    color: var(--bg);
+    background: var(--accent);
+    border-color: var(--accent);
+    font-weight: 600;
+  }
+  .metric {
+    display: flex; justify-content: space-between; align-items: baseline;
+    padding: 8px 0;
+    border-bottom: 1px dashed var(--line);
+    font-size: 12px;
+  }
+  .metric .v {
+    font-variant-numeric: tabular-nums;
+    font-weight: 600;
+    font-size: 14px;
+    color: var(--accent-2);
+  }
+  .metric .v.over { color: var(--warn); }
+  .metric .v.ok { color: var(--ok); }
+  .metric .sub { color: var(--muted); font-size: 10px; }
+  #hint {
+    position: absolute; left: 12px; bottom: 12px;
+    background: rgba(0,0,0,0.5);
+    color: var(--muted);
+    padding: 6px 10px; border-radius: 4px;
+    font-size: 11px; pointer-events: none;
+  }
+  #compass {
+    position: absolute; right: 12px; top: 12px;
+    background: rgba(0,0,0,0.5);
+    color: var(--text);
+    padding: 8px 10px; border-radius: 4px;
+    font-size: 11px;
+  }
+  details { margin-bottom: 6px; }
+  summary {
+    cursor: pointer; font-size: 11px; color: var(--muted);
+    padding: 4px 0; user-select: none;
+  }
+  summary:hover { color: var(--text); }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="controls">
+    <h1>建築ボリュームスタディ</h1>
+
+    <h2>モード</h2>
+    <div class="toggles">
+      <div class="chip on" data-mode="parametric">パラメトリック</div>
+      <div class="chip" data-mode="legal">法規</div>
+      <div class="chip" data-mode="combined">複合</div>
+    </div>
+
+    <h2>敷地</h2>
+    <div class="row"><label>間口 W</label><span class="val" id="v-siteW">20.0 m</span>
+      <input type="range" id="siteW" min="5" max="60" step="0.5" value="20">
+    </div>
+    <div class="row"><label>奥行 D</label><span class="val" id="v-siteD">15.0 m</span>
+      <input type="range" id="siteD" min="5" max="60" step="0.5" value="15">
+    </div>
+    <div class="row"><label>道路方位</label>
+      <select id="roadSide" style="grid-column:1/-1">
+        <option value="S" selected>南面道路</option>
+        <option value="N">北面道路</option>
+        <option value="E">東面道路</option>
+        <option value="W">西面道路</option>
+      </select>
+    </div>
+    <div class="row"><label>道路幅員</label><span class="val" id="v-roadW">6.0 m</span>
+      <input type="range" id="roadW" min="2" max="20" step="0.5" value="6">
+    </div>
+
+    <h2>用途・規制値</h2>
+    <div class="row"><label>建蔽率</label><span class="val" id="v-bcr">60 %</span>
+      <input type="range" id="bcr" min="30" max="100" step="5" value="60">
+    </div>
+    <div class="row"><label>容積率</label><span class="val" id="v-far">200 %</span>
+      <input type="range" id="far" min="50" max="1300" step="10" value="200">
+    </div>
+    <div class="row"><label>絶対高さ</label><span class="val" id="v-maxH">無制限</span>
+      <input type="range" id="maxH" min="0" max="60" step="1" value="0">
+    </div>
+
+    <h2>建物パラメータ</h2>
+    <div class="row"><label>階高</label><span class="val" id="v-fh">3.0 m</span>
+      <input type="range" id="fh" min="2.5" max="5.0" step="0.1" value="3.0">
+    </div>
+    <div class="row"><label>最大階数</label><span class="val" id="v-floors">10 F</span>
+      <input type="range" id="floors" min="1" max="30" step="1" value="10">
+    </div>
+    <div class="row"><label>北セットバック</label><span class="val" id="v-sbN">1.0 m</span>
+      <input type="range" id="sbN" min="0" max="10" step="0.5" value="1">
+    </div>
+    <div class="row"><label>南セットバック</label><span class="val" id="v-sbS">1.0 m</span>
+      <input type="range" id="sbS" min="0" max="10" step="0.5" value="1">
+    </div>
+    <div class="row"><label>東セットバック</label><span class="val" id="v-sbE">1.0 m</span>
+      <input type="range" id="sbE" min="0" max="10" step="0.5" value="1">
+    </div>
+    <div class="row"><label>西セットバック</label><span class="val" id="v-sbW">1.0 m</span>
+      <input type="range" id="sbW" min="0" max="10" step="0.5" value="1">
+    </div>
+
+    <h2>斜線制限（法規モード）</h2>
+    <div class="row"><label>用途地域</label>
+      <select id="zone" style="grid-column:1/-1">
+        <option value="lowres" selected>低層住居系（道路1.25 / 北側1.25@5m）</option>
+        <option value="midres">中高層住居系（道路1.25 / 北側1.25@10m）</option>
+        <option value="comm">商業・近隣商業（道路1.5 / 北側なし）</option>
+      </select>
+    </div>
+    <div class="row"><label>隣地斜線 起点高</label><span class="val" id="v-adjH">20 m</span>
+      <input type="range" id="adjH" min="20" max="31" step="0.5" value="20">
+    </div>
+    <div class="row"><label>隣地斜線 勾配</label><span class="val" id="v-adjS">1.25</span>
+      <input type="range" id="adjS" min="1.25" max="2.5" step="0.05" value="1.25">
+    </div>
+
+    <h2>表示</h2>
+    <div class="toggles">
+      <div class="chip on" data-vis="grid">グリッド</div>
+      <div class="chip on" data-vis="envelope">斜線エンベロープ</div>
+      <div class="chip on" data-vis="floors">階線</div>
+      <div class="chip" data-vis="wire">ワイヤー</div>
+    </div>
+  </div>
+
+  <div id="viewport">
+    <div id="hint">左ドラッグ: 回転 / 右ドラッグ: 移動 / ホイール: ズーム</div>
+    <div id="compass">N ↑</div>
+  </div>
+
+  <div id="metrics">
+    <h1>面積・指標</h1>
+    <div class="metric"><span>敷地面積<div class="sub">site area</div></span>
+      <span class="v" id="m-site">0 ㎡</span></div>
+    <div class="metric"><span>建築面積<div class="sub">building area / 1F</div></span>
+      <span class="v" id="m-ba">0 ㎡</span></div>
+    <div class="metric"><span>建蔽率（実）<div class="sub">vs 上限</div></span>
+      <span class="v" id="m-bcr">0 %</span></div>
+    <div class="metric"><span>延床面積<div class="sub">total floor area</div></span>
+      <span class="v" id="m-gfa">0 ㎡</span></div>
+    <div class="metric"><span>容積率（実）<div class="sub">vs 上限</div></span>
+      <span class="v" id="m-far">0 %</span></div>
+    <div class="metric"><span>建物高さ<div class="sub">building height</div></span>
+      <span class="v" id="m-h">0 m</span></div>
+    <div class="metric"><span>有効階数<div class="sub">stacked floors</div></span>
+      <span class="v" id="m-fc">0 F</span></div>
+
+    <h2>階別床面積</h2>
+    <div id="floor-list" style="font-size:11px; color: var(--muted); font-variant-numeric: tabular-nums;"></div>
+
+    <h2>使い方</h2>
+    <div style="font-size:11px; color: var(--muted); line-height:1.6;">
+      パラメトリック: セットバックと階数で自由に積む。<br>
+      法規: 建蔽率・容積率・道路斜線・隣地斜線・北側斜線で生成。<br>
+      複合: 両方を満たす最小ボリューム。<br>
+      <br>
+      ※ 簡易シミュレータです。実設計では正確な法規確認が必要です。
+    </div>
+  </div>
+</div>
+
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+  }
+}
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+const state = {
+  mode: 'parametric',
+  vis: { grid: true, envelope: true, floors: true, wire: false },
+};
+
+const params = {};
+function bindSlider(id, fmt) {
+  const el = document.getElementById(id);
+  const v = document.getElementById('v-' + id);
+  const update = () => {
+    params[id] = parseFloat(el.value);
+    if (v) v.textContent = fmt(params[id]);
+    rebuild();
+  };
+  el.addEventListener('input', update);
+  params[id] = parseFloat(el.value);
+  if (v) v.textContent = fmt(params[id]);
+}
+bindSlider('siteW', x => x.toFixed(1) + ' m');
+bindSlider('siteD', x => x.toFixed(1) + ' m');
+bindSlider('roadW', x => x.toFixed(1) + ' m');
+bindSlider('bcr',   x => x.toFixed(0) + ' %');
+bindSlider('far',   x => x.toFixed(0) + ' %');
+bindSlider('maxH',  x => x === 0 ? '無制限' : x.toFixed(0) + ' m');
+bindSlider('fh',    x => x.toFixed(1) + ' m');
+bindSlider('floors',x => x.toFixed(0) + ' F');
+bindSlider('sbN',   x => x.toFixed(1) + ' m');
+bindSlider('sbS',   x => x.toFixed(1) + ' m');
+bindSlider('sbE',   x => x.toFixed(1) + ' m');
+bindSlider('sbW',   x => x.toFixed(1) + ' m');
+bindSlider('adjH',  x => x.toFixed(1) + ' m');
+bindSlider('adjS',  x => x.toFixed(2));
+
+document.getElementById('roadSide').addEventListener('change', e => {
+  params.roadSide = e.target.value; rebuild();
+});
+document.getElementById('zone').addEventListener('change', e => {
+  params.zone = e.target.value; rebuild();
+});
+params.roadSide = document.getElementById('roadSide').value;
+params.zone = document.getElementById('zone').value;
+
+document.querySelectorAll('.chip[data-mode]').forEach(c => {
+  c.addEventListener('click', () => {
+    document.querySelectorAll('.chip[data-mode]').forEach(x => x.classList.remove('on'));
+    c.classList.add('on');
+    state.mode = c.dataset.mode;
+    rebuild();
+  });
+});
+document.querySelectorAll('.chip[data-vis]').forEach(c => {
+  c.addEventListener('click', () => {
+    c.classList.toggle('on');
+    state.vis[c.dataset.vis] = c.classList.contains('on');
+    rebuild();
+  });
+});
+
+const viewport = document.getElementById('viewport');
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(window.devicePixelRatio);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+viewport.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x1a1d23);
+scene.fog = new THREE.Fog(0x1a1d23, 80, 250);
+
+const camera = new THREE.PerspectiveCamera(40, 1, 0.1, 500);
+camera.position.set(40, 35, 50);
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.target.set(0, 5, 0);
+
+const hemi = new THREE.HemisphereLight(0xbfd4ff, 0x2a2d36, 0.7);
+scene.add(hemi);
+const sun = new THREE.DirectionalLight(0xffffff, 0.9);
+sun.position.set(30, 50, 20);
+sun.castShadow = true;
+sun.shadow.camera.left = -50; sun.shadow.camera.right = 50;
+sun.shadow.camera.top = 50; sun.shadow.camera.bottom = -50;
+sun.shadow.mapSize.set(1024, 1024);
+scene.add(sun);
+
+const ground = new THREE.Mesh(
+  new THREE.PlaneGeometry(400, 400),
+  new THREE.MeshStandardMaterial({ color: 0x2a2d36, roughness: 1 })
+);
+ground.rotation.x = -Math.PI / 2;
+ground.receiveShadow = true;
+scene.add(ground);
+
+const root = new THREE.Group();
+scene.add(root);
+
+function clearGroup(g) {
+  while (g.children.length) {
+    const c = g.children.pop();
+    c.geometry?.dispose?.();
+    if (Array.isArray(c.material)) c.material.forEach(m => m.dispose());
+    else c.material?.dispose?.();
+  }
+}
+
+function buildSite() {
+  const g = new THREE.Group();
+  const { siteW, siteD } = params;
+
+  const plot = new THREE.Mesh(
+    new THREE.PlaneGeometry(siteW, siteD),
+    new THREE.MeshStandardMaterial({ color: 0x3a4050, roughness: 0.9 })
+  );
+  plot.rotation.x = -Math.PI / 2;
+  plot.position.y = 0.01;
+  plot.receiveShadow = true;
+  g.add(plot);
+
+  const edge = new THREE.LineSegments(
+    new THREE.EdgesGeometry(new THREE.BoxGeometry(siteW, 0.02, siteD)),
+    new THREE.LineBasicMaterial({ color: 0x6a7388 })
+  );
+  edge.position.y = 0.02;
+  g.add(edge);
+
+  const road = new THREE.Mesh(
+    new THREE.PlaneGeometry(siteW + 6, params.roadW),
+    new THREE.MeshStandardMaterial({ color: 0x202329, roughness: 1 })
+  );
+  road.rotation.x = -Math.PI / 2;
+  switch (params.roadSide) {
+    case 'S': road.position.set(0, 0.005, siteD / 2 + params.roadW / 2); break;
+    case 'N': road.position.set(0, 0.005, -siteD / 2 - params.roadW / 2); break;
+    case 'E': road.rotation.z = Math.PI / 2; road.position.set(siteW / 2 + params.roadW / 2, 0.005, 0); break;
+    case 'W': road.rotation.z = Math.PI / 2; road.position.set(-siteW / 2 - params.roadW / 2, 0.005, 0); break;
+  }
+  g.add(road);
+
+  if (state.vis.grid) {
+    const grid = new THREE.GridHelper(80, 80, 0x3a4050, 0x2a2d36);
+    grid.position.y = 0.005;
+    g.add(grid);
+  }
+  return g;
+}
+
+// Compute the maximum allowed height at a point (x, z) given slant restrictions.
+// Coords: x = east(+) / west(-), z = south(+) / north(-).
+function maxHeightAt(x, z) {
+  const { siteW, siteD, roadW, roadSide, zone, adjH, adjS, maxH } = params;
+  const halfW = siteW / 2, halfD = siteD / 2;
+
+  let zoneRoadSlope = 1.25, zoneNorthStart = 5, zoneNorthSlope = 1.25, hasNorth = true;
+  if (zone === 'midres') { zoneNorthStart = 10; }
+  else if (zone === 'comm') { zoneRoadSlope = 1.5; hasNorth = false; }
+
+  // Distance from the FAR side of the road (i.e. opposite road boundary).
+  // Road slant: from opposite road boundary, height = distance * slope.
+  let distFromOppRoad = Infinity;
+  switch (roadSide) {
+    case 'S': distFromOppRoad = (halfD + roadW) - z; break; // road is at +z, opp boundary at z = halfD + roadW
+    case 'N': distFromOppRoad = z - (-halfD - roadW); break;
+    case 'E': distFromOppRoad = (halfW + roadW) - x; break;
+    case 'W': distFromOppRoad = x - (-halfW - roadW); break;
+  }
+  const hRoad = distFromOppRoad * zoneRoadSlope;
+
+  // Adjacent (隣地) slant: from each non-road boundary, height = adjH + dist * adjS
+  // Distance into the site from that boundary.
+  let hAdj = Infinity;
+  const sides = [
+    { side: 'N', dist: z - (-halfD) },
+    { side: 'S', dist: halfD - z },
+    { side: 'E', dist: halfW - x },
+    { side: 'W', dist: x - (-halfW) },
+  ];
+  for (const s of sides) {
+    if (s.side === roadSide) continue;
+    const h = adjH + Math.max(0, s.dist) * adjS;
+    if (h < hAdj) hAdj = h;
+  }
+
+  // North slant (北側斜線): from north boundary plane (z = -halfD), measured to the north.
+  // height = startH + (dist_to_north_boundary_plane_from_outside) * slope
+  // i.e. point at z, distance to north line = z - (-halfD) = z + halfD.
+  let hNorth = Infinity;
+  if (hasNorth) {
+    const distFromNorth = z + halfD; // 0 at north edge, increasing southward
+    hNorth = zoneNorthStart + Math.max(0, distFromNorth) * zoneNorthSlope;
+  }
+
+  let h = Math.min(hRoad, hAdj, hNorth);
+  if (maxH > 0) h = Math.min(h, maxH);
+  return Math.max(0, h);
+}
+
+function buildEnvelope() {
+  if (!state.vis.envelope) return new THREE.Group();
+  const g = new THREE.Group();
+  const { siteW, siteD } = params;
+  const NX = 28, NZ = 28;
+  const positions = [];
+  const indices = [];
+  for (let i = 0; i <= NX; i++) {
+    for (let j = 0; j <= NZ; j++) {
+      const x = -siteW / 2 + (siteW * i) / NX;
+      const z = -siteD / 2 + (siteD * j) / NZ;
+      const y = Math.min(60, maxHeightAt(x, z));
+      positions.push(x, y, z);
+    }
+  }
+  for (let i = 0; i < NX; i++) {
+    for (let j = 0; j < NZ; j++) {
+      const a = i * (NZ + 1) + j;
+      const b = a + 1;
+      const c = a + (NZ + 1);
+      const d = c + 1;
+      indices.push(a, c, b, b, c, d);
+    }
+  }
+  const geom = new THREE.BufferGeometry();
+  geom.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geom.setIndex(indices);
+  geom.computeVertexNormals();
+  const mat = new THREE.MeshStandardMaterial({
+    color: 0x4f9cf9, transparent: true, opacity: 0.18,
+    side: THREE.DoubleSide, depthWrite: false,
+  });
+  g.add(new THREE.Mesh(geom, mat));
+  const wire = new THREE.LineSegments(
+    new THREE.WireframeGeometry(geom),
+    new THREE.LineBasicMaterial({ color: 0x4f9cf9, transparent: true, opacity: 0.35 })
+  );
+  g.add(wire);
+  return g;
+}
+
+function computeFloors() {
+  const { siteW, siteD, sbN, sbS, sbE, sbW, fh, floors, bcr, far, maxH } = params;
+  const siteArea = siteW * siteD;
+  const maxBA = siteArea * (bcr / 100);
+  const maxGFA = siteArea * (far / 100);
+
+  // Footprint rect after manual setbacks.
+  let fpW = Math.max(0, siteW - sbE - sbW);
+  let fpD = Math.max(0, siteD - sbN - sbS);
+  let cx = (sbW - sbE) / 2; // center shift along x (east+)
+  let cz = (sbN - sbS) / 2; // along z (south+)
+
+  // Apply BCR cap by uniform shrink (legal & combined).
+  if (state.mode !== 'parametric') {
+    const fpArea = fpW * fpD;
+    if (fpArea > maxBA && fpArea > 0) {
+      const k = Math.sqrt(maxBA / fpArea);
+      fpW *= k; fpD *= k;
+    }
+  }
+
+  const result = [];
+  let totalGFA = 0;
+  for (let i = 0; i < floors; i++) {
+    const yBot = i * fh;
+    const yTop = (i + 1) * fh;
+
+    let w = fpW, d = fpD, x = cx, z = cz;
+
+    if (state.mode !== 'parametric') {
+      // Shrink this floor to fit beneath the slant envelope at top of floor.
+      const yCheck = yTop;
+      // Iteratively shrink from each side so all 4 corners fit.
+      let nIns = 0, sIns = 0, eIns = 0, wIns = 0;
+      for (let iter = 0; iter < 20; iter++) {
+        const xMin = (x - w / 2) + wIns;
+        const xMax = (x + w / 2) - eIns;
+        const zMin = (z - d / 2) + nIns;
+        const zMax = (z + d / 2) - sIns;
+        if (xMax <= xMin || zMax <= zMin) break;
+        const corners = [
+          [xMin, zMin], [xMax, zMin], [xMin, zMax], [xMax, zMax],
+        ];
+        let needShrink = false;
+        for (const [cx2, cz2] of corners) {
+          const lim = maxHeightAt(cx2, cz2);
+          if (yCheck > lim + 0.01) { needShrink = true; break; }
+        }
+        if (!needShrink) break;
+        // Find side whose midpoint hits envelope lowest -> push in.
+        const midN = maxHeightAt(x, zMin);
+        const midS = maxHeightAt(x, zMax);
+        const midE = maxHeightAt(xMax, z);
+        const midW = maxHeightAt(xMin, z);
+        const arr = [
+          { side: 'N', h: midN },
+          { side: 'S', h: midS },
+          { side: 'E', h: midE },
+          { side: 'W', h: midW },
+        ].sort((a, b) => a.h - b.h);
+        const step = 0.25;
+        if (arr[0].side === 'N') nIns += step;
+        else if (arr[0].side === 'S') sIns += step;
+        else if (arr[0].side === 'E') eIns += step;
+        else { wIns += step; }
+      }
+      const xMin = (x - w / 2) + wIns;
+      const xMax = (x + w / 2) - eIns;
+      const zMin = (z - d / 2) + nIns;
+      const zMax = (z + d / 2) - sIns;
+      if (xMax - xMin <= 0.5 || zMax - zMin <= 0.5) break;
+      w = xMax - xMin;
+      d = zMax - zMin;
+      x = (xMin + xMax) / 2;
+      z = (zMin + zMax) / 2;
+      if (maxH > 0 && yTop > maxH + 0.01) break;
+    }
+
+    let area = w * d;
+
+    if (state.mode !== 'parametric') {
+      if (totalGFA + area > maxGFA + 0.01) {
+        const remain = Math.max(0, maxGFA - totalGFA);
+        if (remain < 1) break;
+        const k = Math.sqrt(remain / area);
+        w *= k; d *= k; area = remain;
+      }
+    }
+
+    if (area < 1) break;
+    result.push({ x, z, w, d, yBot, yTop, area });
+    totalGFA += area;
+    if (state.mode !== 'parametric' && totalGFA >= maxGFA - 0.5) break;
+  }
+
+  return { floors: result, siteArea, maxBA, maxGFA, totalGFA };
+}
+
+function buildBuilding(floorsData) {
+  const g = new THREE.Group();
+  const { fh } = params;
+  const palette = [0xffb454, 0xff9457, 0xee6b6e, 0xc678dd, 0x4f9cf9, 0x51cf66];
+  floorsData.floors.forEach((f, i) => {
+    const geom = new THREE.BoxGeometry(f.w, fh, f.d);
+    const color = palette[i % palette.length];
+    const mat = new THREE.MeshStandardMaterial({
+      color, roughness: 0.7, metalness: 0.05,
+      transparent: state.vis.wire, opacity: state.vis.wire ? 0.25 : 1.0,
+    });
+    const m = new THREE.Mesh(geom, mat);
+    m.position.set(f.x, (f.yBot + f.yTop) / 2, f.z);
+    m.castShadow = true; m.receiveShadow = true;
+    g.add(m);
+    if (state.vis.floors) {
+      const e = new THREE.LineSegments(
+        new THREE.EdgesGeometry(geom),
+        new THREE.LineBasicMaterial({ color: 0x1a1d23 })
+      );
+      e.position.copy(m.position);
+      g.add(e);
+    }
+  });
+  return g;
+}
+
+function updateMetrics(d) {
+  const fmt = (n, u = '㎡') => n.toFixed(1) + ' ' + u;
+  document.getElementById('m-site').textContent = fmt(d.siteArea);
+  const ba = d.floors[0]?.area || 0;
+  document.getElementById('m-ba').textContent = fmt(ba);
+  const bcrEl = document.getElementById('m-bcr');
+  const actualBcr = (ba / d.siteArea) * 100;
+  bcrEl.textContent = actualBcr.toFixed(1) + ' %';
+  bcrEl.className = 'v ' + (actualBcr > params.bcr + 0.5 ? 'over' : 'ok');
+
+  document.getElementById('m-gfa').textContent = fmt(d.totalGFA);
+  const farEl = document.getElementById('m-far');
+  const actualFar = (d.totalGFA / d.siteArea) * 100;
+  farEl.textContent = actualFar.toFixed(1) + ' %';
+  farEl.className = 'v ' + (actualFar > params.far + 1 ? 'over' : 'ok');
+
+  const top = d.floors.length ? d.floors[d.floors.length - 1].yTop : 0;
+  document.getElementById('m-h').textContent = top.toFixed(1) + ' m';
+  document.getElementById('m-fc').textContent = d.floors.length + ' F';
+
+  const list = document.getElementById('floor-list');
+  list.innerHTML = d.floors.map((f, i) =>
+    `${(i + 1).toString().padStart(2, ' ')}F &nbsp; ${f.area.toFixed(1).padStart(6, ' ')} ㎡ &nbsp; (${f.w.toFixed(1)}×${f.d.toFixed(1)})`
+  ).join('<br>');
+}
+
+function rebuild() {
+  clearGroup(root);
+  root.add(buildSite());
+  if (state.mode !== 'parametric') {
+    root.add(buildEnvelope());
+  }
+  const data = computeFloors();
+  root.add(buildBuilding(data));
+  updateMetrics(data);
+}
+
+function resize() {
+  const w = viewport.clientWidth, h = viewport.clientHeight;
+  renderer.setSize(w, h, false);
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+}
+window.addEventListener('resize', resize);
+resize();
+
+(function loop() {
+  requestAnimationFrame(loop);
+  controls.update();
+  renderer.render(scene, camera);
+})();
+
+rebuild();
+</script>
+</body>
+</html>
