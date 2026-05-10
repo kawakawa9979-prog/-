@@ -4,6 +4,8 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>建築ボリュームスタディ</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+<link rel="stylesheet" href="https://unpkg.com/leaflet-draw@1.0.4/dist/leaflet.draw.css" />
 <style>
   :root {
     --bg: #1a1d23;
@@ -16,6 +18,10 @@
     --accent-2: #ffb454;
     --warn: #ff6b6b;
     --ok: #51cf66;
+    --conf-confirmed: #51cf66;
+    --conf-estimated: #ffb454;
+    --conf-guess: #ff6b6b;
+    --conf-unknown: #6a7388;
   }
   * { box-sizing: border-box; }
   html, body {
@@ -23,22 +29,73 @@
     font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Yu Gothic UI", "Segoe UI", Roboto, sans-serif;
     background: var(--bg); color: var(--text);
   }
+  button {
+    background: var(--panel-2); color: var(--text);
+    border: 1px solid var(--line);
+    padding: 6px 12px; border-radius: 4px;
+    font-size: 12px; cursor: pointer;
+    font-family: inherit;
+  }
+  button:hover { background: var(--accent); border-color: var(--accent); color: var(--bg); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: var(--bg); font-weight: 600; }
+  button.primary:hover { background: #6aaeff; }
+  input[type="text"], input[type="password"], input[type="number"], select {
+    background: var(--panel-2);
+    border: 1px solid var(--line);
+    color: var(--text);
+    padding: 6px 8px;
+    border-radius: 4px;
+    font-size: 12px;
+    width: 100%;
+    font-family: inherit;
+  }
+
   #app {
     display: grid;
-    grid-template-columns: 320px 1fr 280px;
+    grid-template-rows: 48px 1fr;
     height: 100vh;
   }
-  #controls, #metrics {
+  #topbar {
+    display: flex; align-items: center; gap: 8px;
+    padding: 6px 12px;
+    background: var(--panel-2);
+    border-bottom: 1px solid var(--line);
+  }
+  #topbar .brand {
+    font-size: 12px; color: var(--accent);
+    font-weight: 700; letter-spacing: 0.05em;
+    margin-right: 8px;
+  }
+  #topbar input#addr-input {
+    flex: 1; max-width: 480px;
+  }
+  #topbar #addr-status {
+    font-size: 11px; color: var(--muted);
+    flex: 1; min-width: 0;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  #topbar #addr-status.err { color: var(--warn); }
+  #topbar #addr-status.ok { color: var(--ok); }
+  #topbar .spacer { flex: 1; }
+
+  #main {
+    display: grid;
+    grid-template-columns: 320px 1fr 320px;
+    height: 100%;
+    overflow: hidden;
+  }
+  #controls, #side {
     background: var(--panel);
     overflow-y: auto;
-    padding: 16px;
+    padding: 14px;
     border-right: 1px solid var(--line);
   }
-  #metrics { border-right: none; border-left: 1px solid var(--line); }
+  #side { border-right: none; border-left: 1px solid var(--line); }
   #viewport { position: relative; }
   #viewport canvas { display: block; }
+
   h1 {
-    font-size: 14px;
+    font-size: 13px;
     margin: 0 0 12px 0;
     letter-spacing: 0.05em;
     color: var(--accent);
@@ -46,44 +103,57 @@
   }
   h2 {
     font-size: 11px;
-    margin: 16px 0 8px 0;
+    margin: 14px 0 8px 0;
     letter-spacing: 0.08em;
     color: var(--muted);
     text-transform: uppercase;
     border-bottom: 1px solid var(--line);
     padding-bottom: 4px;
+    display: flex; justify-content: space-between; align-items: baseline;
   }
+  h2 .lock {
+    font-size: 9px; color: var(--muted);
+    text-transform: none; letter-spacing: 0;
+  }
+
   .row {
     display: grid;
-    grid-template-columns: 1fr auto;
+    grid-template-columns: 1fr auto auto;
     align-items: center;
-    gap: 8px;
+    gap: 6px;
     margin-bottom: 8px;
     font-size: 12px;
   }
-  .row label { color: var(--text); }
+  .row label { color: var(--text); display: flex; align-items: center; gap: 4px; }
   .row .val {
     font-variant-numeric: tabular-nums;
     color: var(--accent-2);
     font-size: 11px;
-    min-width: 56px;
+    min-width: 60px;
     text-align: right;
   }
-  input[type="range"] {
+  .row input[type="range"] {
     grid-column: 1 / -1;
     width: 100%;
     accent-color: var(--accent);
     margin: 0;
   }
-  input[type="number"], select {
-    background: var(--panel-2);
-    border: 1px solid var(--line);
-    color: var(--text);
-    padding: 4px 6px;
-    border-radius: 4px;
-    font-size: 12px;
-    width: 100%;
+
+  .conf-dot {
+    display: inline-block; width: 8px; height: 8px;
+    border-radius: 50%; flex-shrink: 0;
+    background: var(--conf-unknown);
+    cursor: help;
   }
+  .conf-dot.confirmed { background: var(--conf-confirmed); }
+  .conf-dot.estimated { background: var(--conf-estimated); }
+  .conf-dot.guess { background: var(--conf-guess); animation: pulseWarn 2s ease-in-out infinite; }
+  .conf-dot.user { background: var(--accent); }
+  @keyframes pulseWarn {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.45; }
+  }
+
   .toggles {
     display: flex; gap: 6px; flex-wrap: wrap;
     margin-bottom: 8px;
@@ -104,6 +174,7 @@
     border-color: var(--accent);
     font-weight: 600;
   }
+
   .metric {
     display: flex; justify-content: space-between; align-items: baseline;
     padding: 8px 0;
@@ -115,10 +186,12 @@
     font-weight: 600;
     font-size: 14px;
     color: var(--accent-2);
+    display: flex; align-items: center; gap: 6px;
   }
   .metric .v.over { color: var(--warn); }
   .metric .v.ok { color: var(--ok); }
   .metric .sub { color: var(--muted); font-size: 10px; }
+
   #hint {
     position: absolute; left: 12px; bottom: 12px;
     background: rgba(0,0,0,0.5);
@@ -133,136 +206,354 @@
     padding: 8px 10px; border-radius: 4px;
     font-size: 11px;
   }
-  details { margin-bottom: 6px; }
-  summary {
+
+  /* Confidence legend */
+  .conf-legend {
+    font-size: 10px; color: var(--muted);
+    display: flex; gap: 10px; flex-wrap: wrap;
+    margin-bottom: 8px;
+  }
+  .conf-legend span { display: inline-flex; align-items: center; gap: 4px; }
+
+  /* Document checklist */
+  .doc {
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+    align-items: center;
+    gap: 8px;
+    padding: 8px;
+    margin-bottom: 6px;
+    background: var(--panel-2);
+    border: 1px solid var(--line);
+    border-radius: 4px;
+    font-size: 11px;
+  }
+  .doc .name { font-weight: 600; }
+  .doc .desc { color: var(--muted); font-size: 10px; }
+  .doc .status {
+    display: inline-block; padding: 2px 6px;
+    font-size: 9px; border-radius: 3px;
+    background: var(--panel); border: 1px solid var(--line);
+    color: var(--muted);
+  }
+  .doc .status.have { color: var(--bg); background: var(--ok); border-color: var(--ok); }
+  .doc .status.miss { color: var(--bg); background: var(--warn); border-color: var(--warn); }
+  .doc .status.partial { color: var(--bg); background: var(--accent-2); border-color: var(--accent-2); }
+  .doc-actions { display: flex; gap: 4px; }
+  .doc-actions button {
+    padding: 3px 6px; font-size: 10px;
+  }
+  .doc input[type="file"] { display: none; }
+
+  /* Modal */
+  .modal {
+    position: fixed; inset: 0;
+    background: rgba(0,0,0,0.6);
+    display: flex; align-items: center; justify-content: center;
+    z-index: 1000;
+  }
+  .modal.hidden { display: none; }
+  .modal-inner {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    width: min(900px, 92vw);
+    max-height: 90vh;
+    display: flex; flex-direction: column;
+    overflow: hidden;
+  }
+  .modal-head {
+    display: flex; justify-content: space-between; align-items: center;
+    padding: 12px 16px;
+    border-bottom: 1px solid var(--line);
+  }
+  .modal-head h3 { margin: 0; font-size: 14px; }
+  .modal-head .close {
+    background: transparent; border: none; color: var(--muted);
+    font-size: 20px; cursor: pointer; padding: 0 4px;
+  }
+  .modal-body {
+    flex: 1; overflow-y: auto; padding: 16px;
+  }
+  .modal-foot {
+    display: flex; justify-content: flex-end; gap: 8px;
+    padding: 12px 16px;
+    border-top: 1px solid var(--line);
+  }
+  #map {
+    width: 100%; height: 60vh;
+    background: #2a2d36;
+  }
+  .modal-hint {
+    font-size: 11px; color: var(--muted);
+    margin: 8px 0 0 0;
+  }
+
+  /* Caveats banner */
+  .caveat {
+    background: rgba(255, 180, 84, 0.1);
+    border: 1px solid var(--accent-2);
+    color: var(--accent-2);
+    padding: 8px 10px;
+    border-radius: 4px;
+    font-size: 11px;
+    margin-bottom: 10px;
+    line-height: 1.5;
+  }
+  .caveat.warn {
+    background: rgba(255, 107, 107, 0.1);
+    border-color: var(--warn);
+    color: var(--warn);
+  }
+
+  .small-note {
+    font-size: 10px; color: var(--muted); line-height: 1.5;
+  }
+  details summary {
     cursor: pointer; font-size: 11px; color: var(--muted);
     padding: 4px 0; user-select: none;
   }
-  summary:hover { color: var(--text); }
+  details summary:hover { color: var(--text); }
+
+  .settings-row {
+    display: grid; grid-template-columns: 1fr; gap: 4px;
+    margin-bottom: 12px;
+  }
+  .settings-row label { font-size: 11px; color: var(--muted); }
+  .settings-row .hint { font-size: 10px; color: var(--muted); }
+
+  /* Leaflet dark tweak */
+  .leaflet-container { background: #2a2d36; }
 </style>
 </head>
 <body>
 <div id="app">
-  <div id="controls">
-    <h1>建築ボリュームスタディ</h1>
+  <header id="topbar">
+    <div class="brand">VOLUME</div>
+    <input type="text" id="addr-input" placeholder="住所を入力（例: 東京都千代田区千代田1-1）" />
+    <button id="addr-go" class="primary">検索</button>
+    <span id="addr-status">未設定（全パラメータ憶測）</span>
+    <div class="spacer"></div>
+    <button id="open-map">地図で敷地編集</button>
+    <button id="open-touki">謄本サイトを開く</button>
+    <button id="open-settings">⚙ 設定</button>
+  </header>
 
-    <h2>モード</h2>
-    <div class="toggles">
-      <div class="chip on" data-mode="parametric">パラメトリック</div>
-      <div class="chip" data-mode="legal">法規</div>
-      <div class="chip" data-mode="combined">複合</div>
+  <div id="main">
+    <div id="controls">
+      <h1>建築ボリュームスタディ</h1>
+
+      <div class="conf-legend">
+        <span><i class="conf-dot confirmed"></i>確定</span>
+        <span><i class="conf-dot estimated"></i>推定</span>
+        <span><i class="conf-dot guess"></i>憶測</span>
+        <span><i class="conf-dot user"></i>手入力</span>
+      </div>
+
+      <h2>モード</h2>
+      <div class="toggles">
+        <div class="chip on" data-mode="parametric">パラメトリック</div>
+        <div class="chip" data-mode="legal">法規</div>
+        <div class="chip" data-mode="combined">複合</div>
+      </div>
+
+      <h2>敷地 <span class="lock" id="site-source">手動</span></h2>
+      <div class="row"><label>間口 W <i class="conf-dot guess" data-conf="siteW"></i></label><span class="val" id="v-siteW">20.0 m</span>
+        <input type="range" id="siteW" min="5" max="80" step="0.5" value="20">
+      </div>
+      <div class="row"><label>奥行 D <i class="conf-dot guess" data-conf="siteD"></i></label><span class="val" id="v-siteD">15.0 m</span>
+        <input type="range" id="siteD" min="5" max="80" step="0.5" value="15">
+      </div>
+      <div class="row"><label>道路方位</label>
+        <select id="roadSide" style="grid-column:1/-1">
+          <option value="S" selected>南面道路</option>
+          <option value="N">北面道路</option>
+          <option value="E">東面道路</option>
+          <option value="W">西面道路</option>
+        </select>
+      </div>
+      <div class="row"><label>道路幅員 <i class="conf-dot guess" data-conf="roadW"></i></label><span class="val" id="v-roadW">6.0 m</span>
+        <input type="range" id="roadW" min="2" max="25" step="0.5" value="6">
+      </div>
+
+      <h2>用途・規制値 <span class="lock" id="zone-source">未取得</span></h2>
+      <div class="row"><label>建蔽率 <i class="conf-dot guess" data-conf="bcr"></i></label><span class="val" id="v-bcr">60 %</span>
+        <input type="range" id="bcr" min="30" max="100" step="5" value="60">
+      </div>
+      <div class="row"><label>容積率 <i class="conf-dot guess" data-conf="far"></i></label><span class="val" id="v-far">200 %</span>
+        <input type="range" id="far" min="50" max="1300" step="10" value="200">
+      </div>
+      <div class="row"><label>絶対高さ <i class="conf-dot guess" data-conf="maxH"></i></label><span class="val" id="v-maxH">無制限</span>
+        <input type="range" id="maxH" min="0" max="60" step="1" value="0">
+      </div>
+
+      <h2>建物パラメータ</h2>
+      <div class="row"><label>階高</label><span class="val" id="v-fh">3.0 m</span>
+        <input type="range" id="fh" min="2.5" max="5.0" step="0.1" value="3.0">
+      </div>
+      <div class="row"><label>最大階数</label><span class="val" id="v-floors">10 F</span>
+        <input type="range" id="floors" min="1" max="30" step="1" value="10">
+      </div>
+      <div class="row"><label>北セットバック</label><span class="val" id="v-sbN">1.0 m</span>
+        <input type="range" id="sbN" min="0" max="10" step="0.5" value="1">
+      </div>
+      <div class="row"><label>南セットバック</label><span class="val" id="v-sbS">1.0 m</span>
+        <input type="range" id="sbS" min="0" max="10" step="0.5" value="1">
+      </div>
+      <div class="row"><label>東セットバック</label><span class="val" id="v-sbE">1.0 m</span>
+        <input type="range" id="sbE" min="0" max="10" step="0.5" value="1">
+      </div>
+      <div class="row"><label>西セットバック</label><span class="val" id="v-sbW">1.0 m</span>
+        <input type="range" id="sbW" min="0" max="10" step="0.5" value="1">
+      </div>
+
+      <h2>斜線制限（法規モード）</h2>
+      <div class="row"><label>用途地域</label>
+        <select id="zone" style="grid-column:1/-1">
+          <option value="lowres" selected>低層住居系（道路1.25 / 北側1.25@5m）</option>
+          <option value="midres">中高層住居系（道路1.25 / 北側1.25@10m）</option>
+          <option value="comm">商業・近隣商業（道路1.5 / 北側なし）</option>
+        </select>
+      </div>
+      <div class="row"><label>隣地斜線 起点高 <i class="conf-dot guess" data-conf="adjH"></i></label><span class="val" id="v-adjH">20 m</span>
+        <input type="range" id="adjH" min="20" max="31" step="0.5" value="20">
+      </div>
+      <div class="row"><label>隣地斜線 勾配 <i class="conf-dot guess" data-conf="adjS"></i></label><span class="val" id="v-adjS">1.25</span>
+        <input type="range" id="adjS" min="1.25" max="2.5" step="0.05" value="1.25">
+      </div>
+
+      <h2>表示</h2>
+      <div class="toggles">
+        <div class="chip on" data-vis="grid">グリッド</div>
+        <div class="chip on" data-vis="envelope">斜線エンベロープ</div>
+        <div class="chip on" data-vis="floors">階線</div>
+        <div class="chip" data-vis="wire">ワイヤー</div>
+      </div>
     </div>
 
-    <h2>敷地</h2>
-    <div class="row"><label>間口 W</label><span class="val" id="v-siteW">20.0 m</span>
-      <input type="range" id="siteW" min="5" max="60" step="0.5" value="20">
-    </div>
-    <div class="row"><label>奥行 D</label><span class="val" id="v-siteD">15.0 m</span>
-      <input type="range" id="siteD" min="5" max="60" step="0.5" value="15">
-    </div>
-    <div class="row"><label>道路方位</label>
-      <select id="roadSide" style="grid-column:1/-1">
-        <option value="S" selected>南面道路</option>
-        <option value="N">北面道路</option>
-        <option value="E">東面道路</option>
-        <option value="W">西面道路</option>
-      </select>
-    </div>
-    <div class="row"><label>道路幅員</label><span class="val" id="v-roadW">6.0 m</span>
-      <input type="range" id="roadW" min="2" max="20" step="0.5" value="6">
+    <div id="viewport">
+      <div id="hint">左ドラッグ: 回転 / 右ドラッグ: 移動 / ホイール: ズーム</div>
+      <div id="compass">N ↑</div>
     </div>
 
-    <h2>用途・規制値</h2>
-    <div class="row"><label>建蔽率</label><span class="val" id="v-bcr">60 %</span>
-      <input type="range" id="bcr" min="30" max="100" step="5" value="60">
-    </div>
-    <div class="row"><label>容積率</label><span class="val" id="v-far">200 %</span>
-      <input type="range" id="far" min="50" max="1300" step="10" value="200">
-    </div>
-    <div class="row"><label>絶対高さ</label><span class="val" id="v-maxH">無制限</span>
-      <input type="range" id="maxH" min="0" max="60" step="1" value="0">
-    </div>
+    <div id="side">
+      <h1>敷地情報・指標</h1>
 
-    <h2>建物パラメータ</h2>
-    <div class="row"><label>階高</label><span class="val" id="v-fh">3.0 m</span>
-      <input type="range" id="fh" min="2.5" max="5.0" step="0.1" value="3.0">
-    </div>
-    <div class="row"><label>最大階数</label><span class="val" id="v-floors">10 F</span>
-      <input type="range" id="floors" min="1" max="30" step="1" value="10">
-    </div>
-    <div class="row"><label>北セットバック</label><span class="val" id="v-sbN">1.0 m</span>
-      <input type="range" id="sbN" min="0" max="10" step="0.5" value="1">
-    </div>
-    <div class="row"><label>南セットバック</label><span class="val" id="v-sbS">1.0 m</span>
-      <input type="range" id="sbS" min="0" max="10" step="0.5" value="1">
-    </div>
-    <div class="row"><label>東セットバック</label><span class="val" id="v-sbE">1.0 m</span>
-      <input type="range" id="sbE" min="0" max="10" step="0.5" value="1">
-    </div>
-    <div class="row"><label>西セットバック</label><span class="val" id="v-sbW">1.0 m</span>
-      <input type="range" id="sbW" min="0" max="10" step="0.5" value="1">
-    </div>
+      <div id="caveat-area"></div>
 
-    <h2>斜線制限（法規モード）</h2>
-    <div class="row"><label>用途地域</label>
-      <select id="zone" style="grid-column:1/-1">
-        <option value="lowres" selected>低層住居系（道路1.25 / 北側1.25@5m）</option>
-        <option value="midres">中高層住居系（道路1.25 / 北側1.25@10m）</option>
-        <option value="comm">商業・近隣商業（道路1.5 / 北側なし）</option>
-      </select>
-    </div>
-    <div class="row"><label>隣地斜線 起点高</label><span class="val" id="v-adjH">20 m</span>
-      <input type="range" id="adjH" min="20" max="31" step="0.5" value="20">
-    </div>
-    <div class="row"><label>隣地斜線 勾配</label><span class="val" id="v-adjS">1.25</span>
-      <input type="range" id="adjS" min="1.25" max="2.5" step="0.05" value="1.25">
-    </div>
+      <h2>必要書類</h2>
+      <div id="doc-list"></div>
 
-    <h2>表示</h2>
-    <div class="toggles">
-      <div class="chip on" data-vis="grid">グリッド</div>
-      <div class="chip on" data-vis="envelope">斜線エンベロープ</div>
-      <div class="chip on" data-vis="floors">階線</div>
-      <div class="chip" data-vis="wire">ワイヤー</div>
+      <h2>面積・指標</h2>
+      <div class="metric"><span>敷地面積<div class="sub">site area</div></span>
+        <span class="v" id="m-site">0 ㎡<i class="conf-dot guess" data-conf="m-site"></i></span></div>
+      <div class="metric"><span>建築面積<div class="sub">building area / 1F</div></span>
+        <span class="v" id="m-ba">0 ㎡</span></div>
+      <div class="metric"><span>建蔽率（実）<div class="sub">vs 上限</div></span>
+        <span class="v" id="m-bcr">0 %</span></div>
+      <div class="metric"><span>延床面積<div class="sub">total floor area</div></span>
+        <span class="v" id="m-gfa">0 ㎡</span></div>
+      <div class="metric"><span>容積率（実）<div class="sub">vs 上限</div></span>
+        <span class="v" id="m-far">0 %</span></div>
+      <div class="metric"><span>建物高さ<div class="sub">building height</div></span>
+        <span class="v" id="m-h">0 m</span></div>
+      <div class="metric"><span>有効階数<div class="sub">stacked floors</div></span>
+        <span class="v" id="m-fc">0 F</span></div>
+
+      <h2>階別床面積</h2>
+      <div id="floor-list" style="font-size:11px; color: var(--muted); font-variant-numeric: tabular-nums;"></div>
+
+      <h2>位置情報</h2>
+      <div id="loc-info" class="small-note">未取得</div>
+
+      <details>
+        <summary>使い方・注意</summary>
+        <div class="small-note" style="padding: 6px 0;">
+          ・パラメトリック: セットバック・階数を手動で操作。<br>
+          ・法規: 建蔽率/容積率/斜線で自動生成。<br>
+          ・複合: 両方を満たす最小ボリューム。<br>
+          ・住所検索: GSIジオコーダで緯度経度を取得し用途地域などを自動引き当て（要設定）。<br>
+          ・<b style="color:var(--warn)">確定値以外は概算です。実設計では必ず正規の書類と現地調査で確認してください。</b>
+        </div>
+      </details>
     </div>
   </div>
 
-  <div id="viewport">
-    <div id="hint">左ドラッグ: 回転 / 右ドラッグ: 移動 / ホイール: ズーム</div>
-    <div id="compass">N ↑</div>
+  <!-- Map modal -->
+  <div id="map-modal" class="modal hidden">
+    <div class="modal-inner">
+      <div class="modal-head">
+        <h3>地図で敷地を編集</h3>
+        <button class="close" data-close="map-modal">×</button>
+      </div>
+      <div class="modal-body" style="padding: 0;">
+        <div id="map"></div>
+        <div style="padding: 12px 16px;">
+          <p class="modal-hint">
+            ・地図上の □ ボタンで敷地ポリゴンを描画／編集。<br>
+            ・「OSM建物を取り込む」で中心付近の既存建物フットプリントを敷地候補として読み込み。<br>
+            ・確定すると、ポリゴンの最小外接矩形から間口・奥行を自動算出します（北＝上）。
+          </p>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button id="map-load-osm">中心の建物を取り込む</button>
+        <button class="close" data-close="map-modal">キャンセル</button>
+        <button id="map-apply" class="primary">この敷地で確定</button>
+      </div>
+    </div>
   </div>
 
-  <div id="metrics">
-    <h1>面積・指標</h1>
-    <div class="metric"><span>敷地面積<div class="sub">site area</div></span>
-      <span class="v" id="m-site">0 ㎡</span></div>
-    <div class="metric"><span>建築面積<div class="sub">building area / 1F</div></span>
-      <span class="v" id="m-ba">0 ㎡</span></div>
-    <div class="metric"><span>建蔽率（実）<div class="sub">vs 上限</div></span>
-      <span class="v" id="m-bcr">0 %</span></div>
-    <div class="metric"><span>延床面積<div class="sub">total floor area</div></span>
-      <span class="v" id="m-gfa">0 ㎡</span></div>
-    <div class="metric"><span>容積率（実）<div class="sub">vs 上限</div></span>
-      <span class="v" id="m-far">0 %</span></div>
-    <div class="metric"><span>建物高さ<div class="sub">building height</div></span>
-      <span class="v" id="m-h">0 m</span></div>
-    <div class="metric"><span>有効階数<div class="sub">stacked floors</div></span>
-      <span class="v" id="m-fc">0 F</span></div>
+  <!-- Settings modal -->
+  <div id="settings-modal" class="modal hidden">
+    <div class="modal-inner">
+      <div class="modal-head">
+        <h3>API・認証情報設定</h3>
+        <button class="close" data-close="settings-modal">×</button>
+      </div>
+      <div class="modal-body">
+        <div class="caveat warn">
+          ⚠ ここで保存する値はブラウザのlocalStorageに保存されます。リポジトリにはコミットされません。<br>
+          ただし本ページを公開する場合、クライアントに埋め込まれた鍵はネットワークタブで第三者に閲覧可能です。本番運用ではサーバ経由のプロキシを必ず実装してください。
+        </div>
 
-    <h2>階別床面積</h2>
-    <div id="floor-list" style="font-size:11px; color: var(--muted); font-variant-numeric: tabular-nums;"></div>
+        <div class="settings-row">
+          <label>ゼンリン API キー / アカウントID</label>
+          <input type="password" id="zenrin-key" placeholder="sk_xxx..." />
+          <div class="hint">住宅地図API・用途地域API・地番情報APIなどの利用キー。設定すると地図モーダルで住宅地図タイルを使用し、用途地域の自動取得を試みます。</div>
+        </div>
 
-    <h2>使い方</h2>
-    <div style="font-size:11px; color: var(--muted); line-height:1.6;">
-      パラメトリック: セットバックと階数で自由に積む。<br>
-      法規: 建蔽率・容積率・道路斜線・隣地斜線・北側斜線で生成。<br>
-      複合: 両方を満たす最小ボリューム。<br>
-      <br>
-      ※ 簡易シミュレータです。実設計では正確な法規確認が必要です。
+        <div class="settings-row">
+          <label>ゼンリン APIエンドポイント（オプション）</label>
+          <input type="text" id="zenrin-endpoint" placeholder="https://test-web.its-mo.com/..." />
+          <div class="hint">契約形態で異なります。空欄の場合はタイル取得のみスタブで実装。</div>
+        </div>
+
+        <div class="settings-row">
+          <label>登記情報提供サービス ID</label>
+          <input type="text" id="touki-id" placeholder="登記情報提供サービスのユーザーID" />
+          <div class="hint">公開APIが存在しないため自動取得は不可。「謄本サイトを開く」ボタンで <a href="https://www1.touki.or.jp/" target="_blank" rel="noopener">登記情報提供サービス</a> を新規タブで開きます。取得した公図・地積測量図・登記簿PDFは「必要書類」のアップロードでこのページに紐付けてください。</div>
+        </div>
+
+        <details>
+          <summary>地番直接指定（ZENRIN地番情報API使用時）</summary>
+          <div class="settings-row" style="padding-top: 8px;">
+            <label>地番</label>
+            <input type="text" id="chiban" placeholder="例: 千代田1-1-1（または 千代田町1番1）" />
+            <div class="hint">住所と異なり地番は法務局・登記簿基準。ゼンリン地番APIキーがある場合は地番→敷地形状の取得に使用。</div>
+          </div>
+        </details>
+      </div>
+      <div class="modal-foot">
+        <button class="close" data-close="settings-modal">キャンセル</button>
+        <button id="settings-save" class="primary">保存</button>
+      </div>
     </div>
   </div>
 </div>
 
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://unpkg.com/leaflet-draw@1.0.4/dist/leaflet.draw.js"></script>
 <script type="importmap">
 {
   "imports": {
@@ -275,21 +566,64 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 
+/* ---------- State ---------- */
 const state = {
   mode: 'parametric',
   vis: { grid: true, envelope: true, floors: true, wire: false },
+  location: null,        // { lat, lon, title } when geocoded
+  sitePoly: null,        // [[x,z], ...] in meters relative to site center, after map confirm
+  documents: {},         // doc key -> { file, name, fetchedAt }
+  zenrinKey: '',
+  zenrinEndpoint: '',
+  toukiId: '',
+};
+
+/* Confidence per parameter: 'guess' | 'estimated' | 'confirmed' | 'user' */
+const conf = {
+  siteW: 'guess', siteD: 'guess',
+  roadW: 'guess', maxH: 'guess',
+  bcr: 'guess', far: 'guess',
+  adjH: 'guess', adjS: 'guess',
+  zone: 'guess',
 };
 
 const params = {};
+
+/* ---------- Confidence dots ---------- */
+function setConf(key, level, note) {
+  conf[key] = level;
+  document.querySelectorAll(`.conf-dot[data-conf="${key}"]`).forEach(el => {
+    el.classList.remove('confirmed', 'estimated', 'guess', 'user');
+    el.classList.add(level);
+    if (note) el.title = note;
+  });
+}
+function initConfTooltips() {
+  const labels = {
+    confirmed: '確定値（公的データ／書類由来）',
+    estimated: '推定値（API結果。誤差あり）',
+    guess: '憶測値（既定値。要確認）',
+    user: '手入力',
+  };
+  document.querySelectorAll('.conf-dot[data-conf]').forEach(el => {
+    const c = el.classList.contains('confirmed') ? 'confirmed'
+            : el.classList.contains('estimated') ? 'estimated'
+            : el.classList.contains('user') ? 'user' : 'guess';
+    el.title = labels[c];
+  });
+}
+
+/* ---------- Slider bindings ---------- */
 function bindSlider(id, fmt) {
   const el = document.getElementById(id);
   const v = document.getElementById('v-' + id);
-  const update = () => {
+  const update = (fromUser) => {
     params[id] = parseFloat(el.value);
     if (v) v.textContent = fmt(params[id]);
+    if (fromUser && conf[id] !== undefined) setConf(id, 'user');
     rebuild();
   };
-  el.addEventListener('input', update);
+  el.addEventListener('input', () => update(true));
   params[id] = parseFloat(el.value);
   if (v) v.textContent = fmt(params[id]);
 }
@@ -312,7 +646,9 @@ document.getElementById('roadSide').addEventListener('change', e => {
   params.roadSide = e.target.value; rebuild();
 });
 document.getElementById('zone').addEventListener('change', e => {
-  params.zone = e.target.value; rebuild();
+  params.zone = e.target.value;
+  setConf('zone', 'user');
+  rebuild();
 });
 params.roadSide = document.getElementById('roadSide').value;
 params.zone = document.getElementById('zone').value;
@@ -333,6 +669,7 @@ document.querySelectorAll('.chip[data-vis]').forEach(c => {
   });
 });
 
+/* ---------- Three.js scene ---------- */
 const viewport = document.getElementById('viewport');
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setPixelRatio(window.devicePixelRatio);
@@ -351,8 +688,7 @@ const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
 controls.target.set(0, 5, 0);
 
-const hemi = new THREE.HemisphereLight(0xbfd4ff, 0x2a2d36, 0.7);
-scene.add(hemi);
+scene.add(new THREE.HemisphereLight(0xbfd4ff, 0x2a2d36, 0.7));
 const sun = new THREE.DirectionalLight(0xffffff, 0.9);
 sun.position.set(30, 50, 20);
 sun.castShadow = true;
@@ -422,8 +758,6 @@ function buildSite() {
   return g;
 }
 
-// Compute the maximum allowed height at a point (x, z) given slant restrictions.
-// Coords: x = east(+) / west(-), z = south(+) / north(-).
 function maxHeightAt(x, z) {
   const { siteW, siteD, roadW, roadSide, zone, adjH, adjS, maxH } = params;
   const halfW = siteW / 2, halfD = siteD / 2;
@@ -432,19 +766,15 @@ function maxHeightAt(x, z) {
   if (zone === 'midres') { zoneNorthStart = 10; }
   else if (zone === 'comm') { zoneRoadSlope = 1.5; hasNorth = false; }
 
-  // Distance from the FAR side of the road (i.e. opposite road boundary).
-  // Road slant: from opposite road boundary, height = distance * slope.
   let distFromOppRoad = Infinity;
   switch (roadSide) {
-    case 'S': distFromOppRoad = (halfD + roadW) - z; break; // road is at +z, opp boundary at z = halfD + roadW
+    case 'S': distFromOppRoad = (halfD + roadW) - z; break;
     case 'N': distFromOppRoad = z - (-halfD - roadW); break;
     case 'E': distFromOppRoad = (halfW + roadW) - x; break;
     case 'W': distFromOppRoad = x - (-halfW - roadW); break;
   }
   const hRoad = distFromOppRoad * zoneRoadSlope;
 
-  // Adjacent (隣地) slant: from each non-road boundary, height = adjH + dist * adjS
-  // Distance into the site from that boundary.
   let hAdj = Infinity;
   const sides = [
     { side: 'N', dist: z - (-halfD) },
@@ -458,12 +788,9 @@ function maxHeightAt(x, z) {
     if (h < hAdj) hAdj = h;
   }
 
-  // North slant (北側斜線): from north boundary plane (z = -halfD), measured to the north.
-  // height = startH + (dist_to_north_boundary_plane_from_outside) * slope
-  // i.e. point at z, distance to north line = z - (-halfD) = z + halfD.
   let hNorth = Infinity;
   if (hasNorth) {
-    const distFromNorth = z + halfD; // 0 at north edge, increasing southward
+    const distFromNorth = z + halfD;
     hNorth = zoneNorthStart + Math.max(0, distFromNorth) * zoneNorthSlope;
   }
 
@@ -477,8 +804,7 @@ function buildEnvelope() {
   const g = new THREE.Group();
   const { siteW, siteD } = params;
   const NX = 28, NZ = 28;
-  const positions = [];
-  const indices = [];
+  const positions = [], indices = [];
   for (let i = 0; i <= NX; i++) {
     for (let j = 0; j <= NZ; j++) {
       const x = -siteW / 2 + (siteW * i) / NX;
@@ -505,11 +831,10 @@ function buildEnvelope() {
     side: THREE.DoubleSide, depthWrite: false,
   });
   g.add(new THREE.Mesh(geom, mat));
-  const wire = new THREE.LineSegments(
+  g.add(new THREE.LineSegments(
     new THREE.WireframeGeometry(geom),
     new THREE.LineBasicMaterial({ color: 0x4f9cf9, transparent: true, opacity: 0.35 })
-  );
-  g.add(wire);
+  ));
   return g;
 }
 
@@ -519,13 +844,11 @@ function computeFloors() {
   const maxBA = siteArea * (bcr / 100);
   const maxGFA = siteArea * (far / 100);
 
-  // Footprint rect after manual setbacks.
   let fpW = Math.max(0, siteW - sbE - sbW);
   let fpD = Math.max(0, siteD - sbN - sbS);
-  let cx = (sbW - sbE) / 2; // center shift along x (east+)
-  let cz = (sbN - sbS) / 2; // along z (south+)
+  let cx = (sbW - sbE) / 2;
+  let cz = (sbN - sbS) / 2;
 
-  // Apply BCR cap by uniform shrink (legal & combined).
   if (state.mode !== 'parametric') {
     const fpArea = fpW * fpD;
     if (fpArea > maxBA && fpArea > 0) {
@@ -537,62 +860,44 @@ function computeFloors() {
   const result = [];
   let totalGFA = 0;
   for (let i = 0; i < floors; i++) {
-    const yBot = i * fh;
-    const yTop = (i + 1) * fh;
-
+    const yBot = i * fh, yTop = (i + 1) * fh;
     let w = fpW, d = fpD, x = cx, z = cz;
 
     if (state.mode !== 'parametric') {
-      // Shrink this floor to fit beneath the slant envelope at top of floor.
       const yCheck = yTop;
-      // Iteratively shrink from each side so all 4 corners fit.
       let nIns = 0, sIns = 0, eIns = 0, wIns = 0;
       for (let iter = 0; iter < 20; iter++) {
-        const xMin = (x - w / 2) + wIns;
-        const xMax = (x + w / 2) - eIns;
-        const zMin = (z - d / 2) + nIns;
-        const zMax = (z + d / 2) - sIns;
+        const xMin = (x - w / 2) + wIns, xMax = (x + w / 2) - eIns;
+        const zMin = (z - d / 2) + nIns, zMax = (z + d / 2) - sIns;
         if (xMax <= xMin || zMax <= zMin) break;
-        const corners = [
-          [xMin, zMin], [xMax, zMin], [xMin, zMax], [xMax, zMax],
-        ];
+        const corners = [[xMin, zMin], [xMax, zMin], [xMin, zMax], [xMax, zMax]];
         let needShrink = false;
         for (const [cx2, cz2] of corners) {
           const lim = maxHeightAt(cx2, cz2);
           if (yCheck > lim + 0.01) { needShrink = true; break; }
         }
         if (!needShrink) break;
-        // Find side whose midpoint hits envelope lowest -> push in.
-        const midN = maxHeightAt(x, zMin);
-        const midS = maxHeightAt(x, zMax);
-        const midE = maxHeightAt(xMax, z);
-        const midW = maxHeightAt(xMin, z);
         const arr = [
-          { side: 'N', h: midN },
-          { side: 'S', h: midS },
-          { side: 'E', h: midE },
-          { side: 'W', h: midW },
+          { side: 'N', h: maxHeightAt(x, zMin) },
+          { side: 'S', h: maxHeightAt(x, zMax) },
+          { side: 'E', h: maxHeightAt(xMax, z) },
+          { side: 'W', h: maxHeightAt(xMin, z) },
         ].sort((a, b) => a.h - b.h);
         const step = 0.25;
         if (arr[0].side === 'N') nIns += step;
         else if (arr[0].side === 'S') sIns += step;
         else if (arr[0].side === 'E') eIns += step;
-        else { wIns += step; }
+        else wIns += step;
       }
-      const xMin = (x - w / 2) + wIns;
-      const xMax = (x + w / 2) - eIns;
-      const zMin = (z - d / 2) + nIns;
-      const zMax = (z + d / 2) - sIns;
+      const xMin = (x - w / 2) + wIns, xMax = (x + w / 2) - eIns;
+      const zMin = (z - d / 2) + nIns, zMax = (z + d / 2) - sIns;
       if (xMax - xMin <= 0.5 || zMax - zMin <= 0.5) break;
-      w = xMax - xMin;
-      d = zMax - zMin;
-      x = (xMin + xMax) / 2;
-      z = (zMin + zMax) / 2;
+      w = xMax - xMin; d = zMax - zMin;
+      x = (xMin + xMax) / 2; z = (zMin + zMax) / 2;
       if (maxH > 0 && yTop > maxH + 0.01) break;
     }
 
     let area = w * d;
-
     if (state.mode !== 'parametric') {
       if (totalGFA + area > maxGFA + 0.01) {
         const remain = Math.max(0, maxGFA - totalGFA);
@@ -601,13 +906,11 @@ function computeFloors() {
         w *= k; d *= k; area = remain;
       }
     }
-
     if (area < 1) break;
     result.push({ x, z, w, d, yBot, yTop, area });
     totalGFA += area;
     if (state.mode !== 'parametric' && totalGFA >= maxGFA - 0.5) break;
   }
-
   return { floors: result, siteArea, maxBA, maxGFA, totalGFA };
 }
 
@@ -638,19 +941,28 @@ function buildBuilding(floorsData) {
   return g;
 }
 
+function classOf(level) { return level; }
+function dotHTML(level, title) {
+  return `<i class="conf-dot ${classOf(level)}" title="${title || ''}"></i>`;
+}
+
 function updateMetrics(d) {
-  const fmt = (n, u = '㎡') => n.toFixed(1) + ' ' + u;
-  document.getElementById('m-site').textContent = fmt(d.siteArea);
+  const fmt = (n) => n.toFixed(1) + ' ㎡';
+  const siteConf = (conf.siteW === 'guess' || conf.siteD === 'guess') ? 'guess'
+                  : (conf.siteW === 'confirmed' && conf.siteD === 'confirmed') ? 'confirmed'
+                  : 'estimated';
+  document.getElementById('m-site').innerHTML = `${fmt(d.siteArea)}${dotHTML(siteConf, '敷地面積の確度')}`;
   const ba = d.floors[0]?.area || 0;
   document.getElementById('m-ba').textContent = fmt(ba);
+
   const bcrEl = document.getElementById('m-bcr');
-  const actualBcr = (ba / d.siteArea) * 100;
+  const actualBcr = d.siteArea > 0 ? (ba / d.siteArea) * 100 : 0;
   bcrEl.textContent = actualBcr.toFixed(1) + ' %';
   bcrEl.className = 'v ' + (actualBcr > params.bcr + 0.5 ? 'over' : 'ok');
 
   document.getElementById('m-gfa').textContent = fmt(d.totalGFA);
   const farEl = document.getElementById('m-far');
-  const actualFar = (d.totalGFA / d.siteArea) * 100;
+  const actualFar = d.siteArea > 0 ? (d.totalGFA / d.siteArea) * 100 : 0;
   farEl.textContent = actualFar.toFixed(1) + ' %';
   farEl.className = 'v ' + (actualFar > params.far + 1 ? 'over' : 'ok');
 
@@ -658,10 +970,33 @@ function updateMetrics(d) {
   document.getElementById('m-h').textContent = top.toFixed(1) + ' m';
   document.getElementById('m-fc').textContent = d.floors.length + ' F';
 
-  const list = document.getElementById('floor-list');
-  list.innerHTML = d.floors.map((f, i) =>
+  document.getElementById('floor-list').innerHTML = d.floors.map((f, i) =>
     `${(i + 1).toString().padStart(2, ' ')}F &nbsp; ${f.area.toFixed(1).padStart(6, ' ')} ㎡ &nbsp; (${f.w.toFixed(1)}×${f.d.toFixed(1)})`
   ).join('<br>');
+}
+
+function updateCaveats() {
+  const area = document.getElementById('caveat-area');
+  const guessKeys = Object.entries(conf).filter(([k, v]) => v === 'guess').map(([k]) => k);
+  const labelMap = {
+    siteW: '間口', siteD: '奥行', roadW: '道路幅員', maxH: '絶対高さ',
+    bcr: '建蔽率', far: '容積率', adjH: '隣地斜線起点', adjS: '隣地斜線勾配', zone: '用途地域',
+  };
+  if (guessKeys.length) {
+    const list = guessKeys.map(k => labelMap[k] || k).join('・');
+    area.innerHTML = `<div class="caveat warn">⚠ <b>憶測値あり</b>：${list}<br>住所検索・地図確定・書類アップロードで確度を上げてください。</div>`;
+  } else {
+    const userKeys = Object.entries(conf).filter(([k, v]) => v === 'user').map(([k]) => k);
+    const estKeys = Object.entries(conf).filter(([k, v]) => v === 'estimated').map(([k]) => k);
+    let html = '';
+    if (estKeys.length) {
+      html += `<div class="caveat">推定値: ${estKeys.map(k => labelMap[k] || k).join('・')}（API由来。誤差あり）</div>`;
+    }
+    if (userKeys.length) {
+      html += `<div class="caveat">手入力値: ${userKeys.map(k => labelMap[k] || k).join('・')}</div>`;
+    }
+    area.innerHTML = html;
+  }
 }
 
 function rebuild() {
@@ -673,6 +1008,7 @@ function rebuild() {
   const data = computeFloors();
   root.add(buildBuilding(data));
   updateMetrics(data);
+  updateCaveats();
 }
 
 function resize() {
@@ -690,6 +1026,346 @@ resize();
   renderer.render(scene, camera);
 })();
 
+/* ---------- Documents ---------- */
+const docDefs = [
+  { key: 'kouzu',     name: '公図',       desc: '法務局：地番境界の参考図', autoFetch: false },
+  { key: 'sokuryou',  name: '地積測量図', desc: '法務局：座標値付き寸法',   autoFetch: false },
+  { key: 'touki',     name: '登記簿謄本', desc: '法務局：地番・地積',       autoFetch: false },
+  { key: 'youto',     name: '都市計画図', desc: '用途地域・建蔽率・容積率', autoFetch: 'auto' },
+  { key: 'douro',     name: '道路台帳図', desc: '道路幅員・接道辺',         autoFetch: 'auto' },
+  { key: 'zenrin',    name: 'ゼンリン住宅地図', desc: '建物配置・近隣状況', autoFetch: 'zenrin' },
+];
+
+function renderDocList() {
+  const list = document.getElementById('doc-list');
+  list.innerHTML = '';
+  docDefs.forEach(def => {
+    const have = !!state.documents[def.key];
+    const div = document.createElement('div');
+    div.className = 'doc';
+    let statusClass, statusLabel;
+    if (have) { statusClass = 'have'; statusLabel = '取得済'; }
+    else if (def.autoFetch) { statusClass = 'partial'; statusLabel = '自動取得可'; }
+    else { statusClass = 'miss'; statusLabel = '要取得'; }
+    div.innerHTML = `
+      <span class="status ${statusClass}">${statusLabel}</span>
+      <div>
+        <div class="name">${def.name}</div>
+        <div class="desc">${def.desc}${have ? ' / ' + state.documents[def.key].name : ''}</div>
+      </div>
+      <div class="doc-actions">
+        ${def.autoFetch ? `<button data-fetch="${def.key}">取得</button>` : ''}
+        <button data-upload="${def.key}">↑</button>
+        <input type="file" accept=".pdf,.png,.jpg,.jpeg,.geojson,.json" data-input="${def.key}">
+      </div>
+    `;
+    list.appendChild(div);
+  });
+
+  list.querySelectorAll('button[data-upload]').forEach(b => {
+    b.addEventListener('click', () => {
+      list.querySelector(`input[data-input="${b.dataset.upload}"]`).click();
+    });
+  });
+  list.querySelectorAll('input[data-input]').forEach(inp => {
+    inp.addEventListener('change', e => {
+      const f = e.target.files[0];
+      if (!f) return;
+      state.documents[inp.dataset.input] = { file: f, name: f.name, fetchedAt: new Date() };
+      renderDocList();
+    });
+  });
+  list.querySelectorAll('button[data-fetch]').forEach(b => {
+    b.addEventListener('click', () => fetchDocument(b.dataset.fetch));
+  });
+}
+
+async function fetchDocument(key) {
+  if (!state.location) {
+    alert('先に住所を検索してください。');
+    return;
+  }
+  if (key === 'youto') {
+    setStatus('用途地域を取得中...', 'ok');
+    const z = await fetchZoning(state.location.lat, state.location.lon);
+    if (z) {
+      applyZoning(z);
+      state.documents.youto = { name: `auto: ${z.zoneName || '取得済'}`, fetchedAt: new Date() };
+      setStatus(`用途地域: ${z.zoneName || '取得'} / 建蔽率${z.bcr}% / 容積率${z.far}%`, 'ok');
+    } else {
+      setStatus('用途地域の自動取得に失敗。手動で設定してください。', 'err');
+    }
+    renderDocList();
+  } else if (key === 'douro') {
+    alert('道路情報の自動取得は ZENRIN API キー設定（または PLATEAU 対応都市）が必要です。\n現状はスタブです。');
+    setStatus('道路情報: 未実装スタブ', 'err');
+  } else if (key === 'zenrin') {
+    if (!state.zenrinKey) {
+      alert('ゼンリンAPIキーが未設定です。⚙設定 から登録してください。');
+      return;
+    }
+    alert('ゼンリン住宅地図APIの呼び出しはサーバ経由を推奨。本実装はスタブです。');
+  }
+}
+renderDocList();
+
+/* ---------- Geocoding (GSI Address Search) ---------- */
+const addrInput = document.getElementById('addr-input');
+const addrGo    = document.getElementById('addr-go');
+const addrStatus = document.getElementById('addr-status');
+function setStatus(msg, kind) {
+  addrStatus.textContent = msg;
+  addrStatus.className = kind || '';
+}
+
+async function geocode(addr) {
+  const url = `https://msearch.gsi.go.jp/address-search/AddressSearch?q=${encodeURIComponent(addr)}`;
+  const res = await fetch(url);
+  if (!res.ok) throw new Error('ジオコーダ応答エラー');
+  const list = await res.json();
+  if (!Array.isArray(list) || list.length === 0) throw new Error('住所が見つかりません');
+  const top = list[0];
+  const [lon, lat] = top.geometry.coordinates;
+  return { lat, lon, title: top.properties?.title || addr };
+}
+
+async function onAddressSearch() {
+  const q = addrInput.value.trim();
+  if (!q) { setStatus('住所を入力してください', 'err'); return; }
+  setStatus('検索中...', '');
+  try {
+    const loc = await geocode(q);
+    state.location = loc;
+    setStatus(`${loc.title}（${loc.lat.toFixed(5)}, ${loc.lon.toFixed(5)}）`, 'ok');
+    document.getElementById('loc-info').innerHTML = `
+      <div>${loc.title}</div>
+      <div class="small-note">緯度: ${loc.lat.toFixed(6)} / 経度: ${loc.lon.toFixed(6)}</div>
+    `;
+    // Try auto-fetch zoning
+    const z = await fetchZoning(loc.lat, loc.lon).catch(() => null);
+    if (z) {
+      applyZoning(z);
+      state.documents.youto = { name: `auto: ${z.zoneName || ''}`, fetchedAt: new Date() };
+    }
+    renderDocList();
+  } catch (e) {
+    setStatus(e.message || '検索失敗', 'err');
+  }
+}
+addrGo.addEventListener('click', onAddressSearch);
+addrInput.addEventListener('keydown', e => { if (e.key === 'Enter') onAddressSearch(); });
+
+/* ---------- Zoning fetch (stub with documented endpoints) ---------- */
+/*
+ * NOTE on auto-zoning:
+ *  - 国土数値情報 A29（用途地域）はGeoJSON配布のみ（点判定APIなし）。全国一括は数百MB。
+ *  - PLATEAU は一部都市のみ。
+ *  - 完全自動化は ZENRIN 用途地域API 等の有償サービスが必要。
+ *  - 下記は ZENRIN キーがあれば呼ぶスタブ。空ならフォールバックで null を返す。
+ */
+async function fetchZoning(lat, lon) {
+  if (state.zenrinKey && state.zenrinEndpoint) {
+    try {
+      const url = `${state.zenrinEndpoint.replace(/\/$/, '')}/zoning?lat=${lat}&lon=${lon}`;
+      const res = await fetch(url, { headers: { 'Authorization': `Bearer ${state.zenrinKey}` } });
+      if (res.ok) {
+        const j = await res.json();
+        return {
+          zoneName: j.zoneName || j.youto || null,
+          bcr: j.bcr ?? j.kenpei,
+          far: j.far ?? j.youseki,
+          maxH: j.maxH ?? null,
+          source: 'zenrin',
+          confidence: 'confirmed',
+        };
+      }
+    } catch (e) { /* fall through */ }
+  }
+  return null;
+}
+
+function applyZoning(z) {
+  if (z.bcr != null) {
+    document.getElementById('bcr').value = z.bcr;
+    document.getElementById('v-bcr').textContent = z.bcr.toFixed(0) + ' %';
+    params.bcr = z.bcr;
+    setConf('bcr', z.confidence || 'estimated', `出典: ${z.source || 'API'}`);
+  }
+  if (z.far != null) {
+    document.getElementById('far').value = z.far;
+    document.getElementById('v-far').textContent = z.far.toFixed(0) + ' %';
+    params.far = z.far;
+    setConf('far', z.confidence || 'estimated', `出典: ${z.source || 'API'}`);
+  }
+  if (z.maxH != null) {
+    document.getElementById('maxH').value = z.maxH;
+    document.getElementById('v-maxH').textContent = z.maxH ? z.maxH.toFixed(0) + ' m' : '無制限';
+    params.maxH = z.maxH;
+    setConf('maxH', z.confidence || 'estimated');
+  }
+  document.getElementById('zone-source').textContent = `出典: ${z.source}`;
+  rebuild();
+}
+
+/* ---------- Map modal (Leaflet) ---------- */
+let map, drawLayer, drawControl;
+const mapModal = document.getElementById('map-modal');
+const settingsModal = document.getElementById('settings-modal');
+
+document.querySelectorAll('[data-close]').forEach(b => {
+  b.addEventListener('click', () => {
+    document.getElementById(b.dataset.close).classList.add('hidden');
+  });
+});
+
+document.getElementById('open-map').addEventListener('click', () => {
+  mapModal.classList.remove('hidden');
+  setTimeout(initMap, 50);
+});
+document.getElementById('open-settings').addEventListener('click', () => {
+  document.getElementById('zenrin-key').value = state.zenrinKey;
+  document.getElementById('zenrin-endpoint').value = state.zenrinEndpoint;
+  document.getElementById('touki-id').value = state.toukiId;
+  settingsModal.classList.remove('hidden');
+});
+document.getElementById('open-touki').addEventListener('click', () => {
+  window.open('https://www1.touki.or.jp/', '_blank', 'noopener');
+});
+
+function initMap() {
+  if (map) {
+    map.invalidateSize();
+    if (state.location) map.setView([state.location.lat, state.location.lon], 18);
+    return;
+  }
+  const center = state.location
+    ? [state.location.lat, state.location.lon]
+    : [35.6895, 139.6917];
+
+  map = L.map('map').setView(center, state.location ? 18 : 13);
+
+  L.tileLayer('https://cyberjapandata.gsi.go.jp/xyz/std/{z}/{x}/{y}.png', {
+    maxZoom: 19,
+    attribution: '出典: <a href="https://maps.gsi.go.jp/" target="_blank">地理院タイル</a>',
+  }).addTo(map);
+
+  // Photo overlay toggle
+  const photo = L.tileLayer('https://cyberjapandata.gsi.go.jp/xyz/seamlessphoto/{z}/{x}/{y}.jpg', {
+    maxZoom: 18, opacity: 0.6,
+  });
+  L.control.layers(
+    null,
+    { '航空写真（オーバーレイ）': photo },
+    { collapsed: false }
+  ).addTo(map);
+
+  drawLayer = new L.FeatureGroup();
+  map.addLayer(drawLayer);
+
+  drawControl = new L.Control.Draw({
+    edit: { featureGroup: drawLayer },
+    draw: {
+      polygon: { shapeOptions: { color: '#4f9cf9' } },
+      rectangle: { shapeOptions: { color: '#4f9cf9' } },
+      polyline: false, circle: false, marker: false, circlemarker: false,
+    },
+  });
+  map.addControl(drawControl);
+
+  map.on(L.Draw.Event.CREATED, e => {
+    drawLayer.clearLayers();
+    drawLayer.addLayer(e.layer);
+  });
+
+  if (state.location) {
+    L.marker([state.location.lat, state.location.lon])
+      .addTo(map).bindPopup(state.location.title);
+  }
+}
+
+document.getElementById('map-load-osm').addEventListener('click', loadOsmBuildings);
+
+async function loadOsmBuildings() {
+  if (!state.location) { alert('先に住所検索を実行してください'); return; }
+  const { lat, lon } = state.location;
+  const r = 0.0006; // ~60m
+  const q = `[out:json][timeout:25];
+    (way["building"](${lat-r},${lon-r},${lat+r},${lon+r});
+     relation["building"](${lat-r},${lon-r},${lat+r},${lon+r}););
+    out geom;`;
+  try {
+    const res = await fetch('https://overpass-api.de/api/interpreter', {
+      method: 'POST', body: q,
+    });
+    const j = await res.json();
+    if (!j.elements?.length) { alert('近隣に建物が見つかりません'); return; }
+    drawLayer.clearLayers();
+    let nearest = null, nearestDist = Infinity;
+    j.elements.forEach(el => {
+      if (!el.geometry) return;
+      const coords = el.geometry.map(p => [p.lat, p.lon]);
+      const layer = L.polygon(coords, { color: '#ffb454', weight: 1, fillOpacity: 0.15 });
+      drawLayer.addLayer(layer);
+      const c = layer.getBounds().getCenter();
+      const d = (c.lat - lat) ** 2 + (c.lng - lon) ** 2;
+      if (d < nearestDist) { nearestDist = d; nearest = layer; }
+    });
+    if (nearest) {
+      nearest.setStyle({ color: '#4f9cf9', weight: 3, fillOpacity: 0.3 });
+    }
+  } catch (e) {
+    alert('OSM取得に失敗: ' + e.message);
+  }
+}
+
+document.getElementById('map-apply').addEventListener('click', () => {
+  const layers = drawLayer.getLayers();
+  if (!layers.length) { alert('敷地ポリゴンが未作成です'); return; }
+  // Use the most recent / largest layer
+  const layer = layers[layers.length - 1];
+  const bounds = layer.getBounds();
+  const ne = bounds.getNorthEast(), sw = bounds.getSouthWest();
+  // 1度緯度 ≈ 111km, 経度は cos(lat)
+  const latMid = (ne.lat + sw.lat) / 2;
+  const widthM  = (ne.lng - sw.lng) * 111000 * Math.cos(latMid * Math.PI / 180);
+  const depthM = (ne.lat - sw.lat) * 111000;
+  const w = Math.max(5, Math.round(widthM * 10) / 10);
+  const d = Math.max(5, Math.round(depthM * 10) / 10);
+
+  document.getElementById('siteW').value = w;
+  document.getElementById('v-siteW').textContent = w.toFixed(1) + ' m';
+  params.siteW = w;
+  document.getElementById('siteD').value = d;
+  document.getElementById('v-siteD').textContent = d.toFixed(1) + ' m';
+  params.siteD = d;
+  setConf('siteW', 'estimated', '地図上の最小外接矩形から算出');
+  setConf('siteD', 'estimated', '地図上の最小外接矩形から算出');
+  document.getElementById('site-source').textContent = '地図確定（推定）';
+  mapModal.classList.add('hidden');
+  rebuild();
+});
+
+/* ---------- Settings persistence ---------- */
+function loadSettings() {
+  state.zenrinKey = localStorage.getItem('zenrinKey') || '';
+  state.zenrinEndpoint = localStorage.getItem('zenrinEndpoint') || '';
+  state.toukiId = localStorage.getItem('toukiId') || '';
+}
+loadSettings();
+
+document.getElementById('settings-save').addEventListener('click', () => {
+  state.zenrinKey = document.getElementById('zenrin-key').value.trim();
+  state.zenrinEndpoint = document.getElementById('zenrin-endpoint').value.trim();
+  state.toukiId = document.getElementById('touki-id').value.trim();
+  localStorage.setItem('zenrinKey', state.zenrinKey);
+  localStorage.setItem('zenrinEndpoint', state.zenrinEndpoint);
+  localStorage.setItem('toukiId', state.toukiId);
+  settingsModal.classList.add('hidden');
+  setStatus('設定を保存しました', 'ok');
+  renderDocList();
+});
+
+initConfTooltips();
 rebuild();
 </script>
 </body>
